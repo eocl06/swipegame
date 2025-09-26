@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hızlı Swipe Oyunu</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Poppins', sans-serif;
+            touch-action: none; /* Sayfanın kaydırılmasını engeller */
+        }
+        .correct-animation {
+            animation: correct 0.3s ease-out;
+        }
+        .shake-animation {
+            animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+        }
+        .score-pop {
+            animation: score-pop 0.3s ease-in-out;
+        }
+        .combo-pop {
+            animation: combo-pop 0.3s ease-in-out;
+        }
+        @keyframes correct {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+        @keyframes score-pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.3); }
+            100% { transform: scale(1); }
+        }
+        @keyframes combo-pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.4); color: #facc15; } /* yellow-400 */
+            100% { transform: scale(1); }
+        }
+        /* Gizli, ancak ekran okuyucular için erişilebilir */
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border-width: 0;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white overflow-hidden flex items-center justify-center h-screen">
+
+    <div id="game-container" class="w-full h-full max-w-md mx-auto flex flex-col items-center justify-between p-4 md:p-8 rounded-lg shadow-2xl bg-gray-800 relative">
+        
+        <!-- Üst Bilgi: Puan, Süre ve Kombo -->
+        <header class="w-full flex flex-col items-center text-2xl md:text-3xl font-bold">
+            <div class="w-full flex justify-between">
+                <div>Puan: <span id="score" class="text-yellow-400">0</span></div>
+                <div>Süre: <span id="time" class="text-cyan-400">60</span>s</div>
+            </div>
+            <div id="combo-display" class="mt-2 text-xl text-emerald-400 font-semibold h-8"></div>
+        </header>
+
+        <!-- Oyun Alanı -->
+        <main id="swipe-area" class="w-full h-full flex-grow flex items-center justify-center my-4 rounded-xl transition-colors duration-200 bg-gray-700">
+            <div id="arrow-container">
+                <!-- SVG Ok ikonu -->
+                <svg id="arrow-svg" class="w-24 h-24 md:w-32 md:h-32 text-white transition-transform duration-200" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+                </svg>
+            </div>
+        </main>
+
+        <!-- Oyun Başlangıç / Bitiş Ekranı -->
+        <div id="overlay" class="absolute inset-0 bg-gray-900 bg-opacity-80 flex flex-col items-center justify-center text-center p-4 z-10 rounded-lg">
+            <h2 id="overlay-title" class="text-4xl md:text-5xl font-bold mb-4 text-white">Hızlı Swipe 4 Yön</h2>
+            <p id="overlay-instructions" class="text-lg md:text-xl text-gray-300 mb-8 max-w-sm">
+                - <span class="text-green-400">Yeşil</span>: Ok yönüne<br>
+                - <span class="text-red-400">Kırmızı</span>: Okun tersi yöne<br>
+                - <span class="text-yellow-400">Sarı</span>: Saat yönünde 90°<br>
+                - <span class="text-purple-400">Mor</span>: Saat yönü tersi 90°<br>
+                kaydır. Hata yapma, kombonu koru!
+            </p>
+            <p id="final-score" class="text-3xl font-bold text-yellow-400 mb-8 hidden"></p>
+            <button id="start-button" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 px-10 rounded-full text-xl transition-transform transform hover:scale-105 focus:outline-none focus:ring-4 focus:ring-emerald-400">
+                Başla
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+        // DOM Elementleri
+        const scoreEl = document.getElementById('score');
+        const timeEl = document.getElementById('time');
+        const comboDisplayEl = document.getElementById('combo-display');
+        const swipeArea = document.getElementById('swipe-area');
+        const arrowSvg = document.getElementById('arrow-svg');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayInstructions = document.getElementById('overlay-instructions');
+        const finalScoreEl = document.getElementById('final-score');
+        const startButton = document.getElementById('start-button');
+        const gameContainer = document.getElementById('game-container');
+
+        // Oyun Değişkenleri
+        let score = 0;
+        let timeLeft = 60;
+        let comboCounter = 0;
+        let scoreMultiplier = 1;
+        let timerInterval;
+        let gameActive = false;
+        let currentDirection = '';
+        let currentColor = '';
+        let audioCtx;
+        let backgroundMusicOscillator = null;
+        let musicInterval;
+
+        // Dokunma/Fare başlangıç pozisyonu
+        let startX = 0;
+        let startY = 0;
+
+        // Oyun Kuralları ve Yön Haritaları
+        const directions = ['up', 'down', 'left', 'right'];
+        const opposites = { up: 'down', down: 'up', left: 'right', right: 'left' };
+        const clockwise = { up: 'right', right: 'down', down: 'left', left: 'up' };
+        const counterClockwise = { up: 'left', left: 'down', down: 'right', right: 'up' };
+        
+        const rules = {
+            green: (swipeDir, arrowDir) => swipeDir === arrowDir,
+            red: (swipeDir, arrowDir) => swipeDir === opposites[arrowDir],
+            yellow: (swipeDir, arrowDir) => swipeDir === clockwise[arrowDir],
+            purple: (swipeDir, arrowDir) => swipeDir === counterClockwise[arrowDir]
+        };
+        const colors = {
+            green: 'bg-green-500',
+            red: 'bg-red-500',
+            yellow: 'bg-yellow-400',
+            purple: 'bg-purple-500',
+            neutral: 'bg-gray-700'
+        };
+        const colorKeys = Object.keys(colors).filter(c => c !== 'neutral');
+
+        function updateMultiplier() {
+            const oldMultiplier = scoreMultiplier;
+            if (comboCounter >= 15) scoreMultiplier = 4;
+            else if (comboCounter >= 10) scoreMultiplier = 3;
+            else if (comboCounter >= 5) scoreMultiplier = 2;
+            else scoreMultiplier = 1;
+            
+            // Çarpan arttığında animasyonu tetikle
+            if (scoreMultiplier > oldMultiplier) {
+                comboDisplayEl.classList.add('combo-pop');
+                setTimeout(() => comboDisplayEl.classList.remove('combo-pop'), 300);
+            }
+        }
+        
+        function updateComboDisplay() {
+            if (comboCounter < 2) {
+                comboDisplayEl.innerHTML = '';
+            } else {
+                let multiplierText = scoreMultiplier > 1 ? ` <span class="text-yellow-400">(x${scoreMultiplier})</span>` : '';
+                comboDisplayEl.innerHTML = `KOMBO: ${comboCounter}${multiplierText}`;
+            }
+        }
+
+        function generateRound() {
+            if (!gameActive) return;
+            currentDirection = directions[Math.floor(Math.random() * directions.length)];
+            currentColor = colorKeys[Math.floor(Math.random() * colorKeys.length)];
+            swipeArea.className = 'w-full h-full flex-grow flex items-center justify-center my-4 rounded-xl transition-colors duration-200';
+            swipeArea.classList.add(colors[currentColor]);
+            let rotation = { up: '90deg', right: '180deg', down: '270deg', left: '0deg' }[currentDirection];
+            arrowSvg.style.transform = `rotate(${rotation})`;
+        }
+
+        function updateScore(points) {
+            score += points;
+            scoreEl.textContent = score;
+            if (points > 0) {
+                scoreEl.classList.add('score-pop');
+                setTimeout(() => scoreEl.classList.remove('score-pop'), 300);
+            }
+        }
+
+        function playSound(type) {
+            if (!audioCtx) return;
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            if (type === 'correct') {
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(800, audioCtx.currentTime);
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            } else {
+                oscillator.type = 'square';
+                oscillator.frequency.setValueAtTime(200, audioCtx.currentTime);
+                gainNode.gain.setValueAtTime(0.15, audioCtx.currentTime);
+            }
+            oscillator.start(audioCtx.currentTime);
+            oscillator.stop(audioCtx.currentTime + 0.1);
+        }
+        
+        function triggerHaptic(type) {
+            if ('vibrate' in navigator) {
+                navigator.vibrate(type === 'correct' ? 50 : [75, 50, 75]);
+            }
+        }
+
+        function checkSwipe(swipeDirection) {
+            if (!gameActive) return;
+            const isCorrect = rules[currentColor](swipeDirection, currentDirection);
+            if (isCorrect) {
+                comboCounter++;
+                updateMultiplier();
+                updateScore(1 * scoreMultiplier);
+                playSound('correct');
+                triggerHaptic('correct');
+                gameContainer.classList.add('correct-animation');
+                setTimeout(() => gameContainer.classList.remove('correct-animation'), 300);
+            } else {
+                if (timeLeft > 0) {
+                    timeLeft--;
+                    timeEl.textContent = timeLeft;
+                }
+                comboCounter = 0;
+                scoreMultiplier = 1;
+                playSound('incorrect');
+                triggerHaptic('incorrect');
+                gameContainer.classList.add('shake-animation');
+                setTimeout(() => gameContainer.classList.remove('shake-animation'), 400);
+                if (timeLeft <= 0) {
+                    endGame();
+                    return;
+                }
+            }
+            updateComboDisplay();
+            generateRound();
+        }
+
+        function startTimer() {
+            timerInterval = setInterval(() => {
+                if (timeLeft > 0) {
+                    timeLeft--;
+                    timeEl.textContent = timeLeft;
+                }
+                if (timeLeft <= 0) {
+                    endGame();
+                }
+            }, 1000);
+        }
+        
+        const musicNotes = [261.63, 329.63, 392.00, 329.63]; // C4, E4, G4, E4
+        let noteIndex = 0;
+
+        function startBackgroundMusic() {
+            if (!audioCtx || backgroundMusicOscillator) return;
+            
+            const musicGain = audioCtx.createGain();
+            musicGain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+            musicGain.connect(audioCtx.destination);
+
+            backgroundMusicOscillator = audioCtx.createOscillator();
+            backgroundMusicOscillator.type = 'triangle';
+            backgroundMusicOscillator.connect(musicGain);
+            backgroundMusicOscillator.frequency.setValueAtTime(musicNotes[noteIndex], audioCtx.currentTime);
+            backgroundMusicOscillator.start();
+
+            musicInterval = setInterval(() => {
+                // Olası bir hatayı önlemek için oscillator'ın hala var olduğunu kontrol et
+                if (!backgroundMusicOscillator) {
+                    clearInterval(musicInterval);
+                    return;
+                }
+                noteIndex = (noteIndex + 1) % musicNotes.length;
+                backgroundMusicOscillator.frequency.linearRampToValueAtTime(musicNotes[noteIndex], audioCtx.currentTime + 0.1);
+            }, 200);
+        }
+
+        function stopBackgroundMusic() {
+            clearInterval(musicInterval);
+            if (backgroundMusicOscillator) {
+                backgroundMusicOscillator.stop();
+                backgroundMusicOscillator = null;
+            }
+        }
+
+        function startGame() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            score = 0;
+            timeLeft = 60;
+            comboCounter = 0;
+            scoreMultiplier = 1;
+            gameActive = true;
+            scoreEl.textContent = score;
+            timeEl.textContent = timeLeft;
+            finalScoreEl.classList.add('hidden');
+            overlay.classList.add('hidden');
+            updateComboDisplay();
+            startTimer();
+            startBackgroundMusic();
+            generateRound();
+        }
+
+        function endGame() {
+            clearInterval(timerInterval);
+            gameActive = false;
+            stopBackgroundMusic();
+            overlayTitle.textContent = 'Oyun Bitti!';
+            overlayInstructions.textContent = 'Harika bir iş çıkardın. Tekrar denemek ister misin?';
+            finalScoreEl.textContent = `Puanın: ${score}`;
+            finalScoreEl.classList.remove('hidden');
+            startButton.textContent = 'Yeniden Oyna';
+            comboDisplayEl.innerHTML = '';
+            overlay.classList.remove('hidden');
+            swipeArea.className = 'w-full h-full flex-grow flex items-center justify-center my-4 rounded-xl transition-colors duration-200 bg-gray-700';
+        }
+
+        startButton.addEventListener('click', startGame);
+
+        window.addEventListener('keydown', (e) => {
+            if (!gameActive) return;
+            const keyMap = { 'ArrowLeft': 'left', 'ArrowRight': 'right', 'ArrowUp': 'up', 'ArrowDown': 'down' };
+            if (keyMap[e.key]) {
+                checkSwipe(keyMap[e.key]);
+            }
+        });
+        
+        function handleStart(e) {
+            if (!gameActive) return;
+            startX = e.type === 'touchstart' ? e.touches[0].clientX : e.clientX;
+            startY = e.type === 'touchstart' ? e.touches[0].clientY : e.clientY;
+        }
+
+        function handleEnd(e) {
+            if (!gameActive || startX === 0 || startY === 0) return;
+            const endX = e.type === 'touchend' ? e.changedTouches[0].clientX : e.clientX;
+            const endY = e.type === 'touchend' ? e.changedTouches[0].clientY : e.clientY;
+            const diffX = endX - startX;
+            const diffY = endY - startY;
+
+            if (Math.abs(diffX) > 50 || Math.abs(diffY) > 50) {
+                if (Math.abs(diffX) > Math.abs(diffY)) {
+                    checkSwipe(diffX > 0 ? 'right' : 'left');
+                } else {
+                    checkSwipe(diffY > 0 ? 'down' : 'up');
+                }
+            }
+            startX = 0;
+            startY = 0;
+        }
+
+        swipeArea.addEventListener('mousedown', handleStart);
+        swipeArea.addEventListener('mouseup', handleEnd);
+        swipeArea.addEventListener('touchstart', handleStart, { passive: true });
+        swipeArea.addEventListener('touchend', handleEnd);
+
+    </script>
+</body>
+</html>
+
+
