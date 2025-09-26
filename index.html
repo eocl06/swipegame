@@ -25,6 +25,9 @@
         .combo-pop {
             animation: combo-pop 0.3s ease-in-out;
         }
+        .time-warning {
+            animation: time-warning 1s infinite;
+        }
         @keyframes correct {
             0% { transform: scale(1); }
             50% { transform: scale(1.05); }
@@ -45,6 +48,10 @@
             0% { transform: scale(1); }
             50% { transform: scale(1.4); color: #facc15; } /* yellow-400 */
             100% { transform: scale(1); }
+        }
+        @keyframes time-warning {
+            0%, 100% { color: #ef4444; transform: scale(1.1); } /* red-500 */
+            50% { color: #ffffff; transform: scale(1); }
         }
         /* Gizli, ancak ekran okuyucular için erişilebilir */
         .sr-only {
@@ -68,7 +75,7 @@
         <header class="w-full flex flex-col items-center text-2xl md:text-3xl font-bold">
             <div class="w-full flex justify-between">
                 <div>Puan: <span id="score" class="text-yellow-400">0</span></div>
-                <div>Süre: <span id="time" class="text-cyan-400">60</span>s</div>
+                <div>Süre: <span id="time" class="text-cyan-400">45</span>s</div>
             </div>
             <div id="combo-display" class="mt-2 text-xl text-emerald-400 font-semibold h-8"></div>
         </header>
@@ -86,12 +93,15 @@
         <!-- Oyun Başlangıç / Bitiş Ekranı -->
         <div id="overlay" class="absolute inset-0 bg-gray-900 bg-opacity-80 flex flex-col items-center justify-center text-center p-4 z-10 rounded-lg">
             <h2 id="overlay-title" class="text-4xl md:text-5xl font-bold mb-4 text-white">Hızlı Swipe 4 Yön</h2>
-            <p id="overlay-instructions" class="text-lg md:text-xl text-gray-300 mb-8 max-w-sm">
-                - <span class="text-green-400">Yeşil</span>: Ok yönüne<br>
-                - <span class="text-red-400">Kırmızı</span>: Okun tersi yöne<br>
-                - <span class="text-yellow-400">Sarı</span>: Saat yönünde 90°<br>
-                - <span class="text-purple-400">Mor</span>: Saat yönü tersi 90°<br>
-                kaydır. Hata yapma, kombonu koru!
+            <p id="overlay-instructions" class="text-base md:text-lg text-gray-300 mb-6 max-w-sm text-left leading-relaxed">
+                Ekranda beliren okun yönüne ve arkaplan rengine göre doğru hamleyi yap!
+                <br><br>
+                - <span class="text-green-400 font-semibold">Yeşil</span>: Okun gösterdiği yöne kaydır.<br>
+                - <span class="text-red-400 font-semibold">Kırmızı</span>: Okun tam tersi yöne kaydır.<br>
+                - <span class="text-yellow-400 font-semibold">Sarı</span>: Okun yönünden saat yönüne doğru 90° çevirerek kaydır. (Örn: Ok <b class="text-white">yukarı</b> ise <b class="text-white">sağa</b>)<br>
+                - <span class="text-purple-400 font-semibold">Mor</span>: Okun yönünden saat yönü tersine 90° çevirerek kaydır. (Örn: Ok <b class="text-white">yukarı</b> ise <b class="text-white">sola</b>)<br>
+                <br>
+                <span class="block text-center text-white font-semibold">Unutma, kombonu korumak en yüksek puanın anahtarı!</span>
             </p>
             <p id="final-score" class="text-3xl font-bold text-yellow-400 mb-8 hidden"></p>
             <button id="start-button" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 px-10 rounded-full text-xl transition-transform transform hover:scale-105 focus:outline-none focus:ring-4 focus:ring-emerald-400">
@@ -117,7 +127,7 @@
 
         // Oyun Değişkenleri
         let score = 0;
-        let timeLeft = 60;
+        let timeLeft = 45;
         let comboCounter = 0;
         let scoreMultiplier = 1;
         let timerInterval;
@@ -205,13 +215,26 @@
                 oscillator.type = 'sine';
                 oscillator.frequency.setValueAtTime(800, audioCtx.currentTime);
                 gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
-            } else {
+            } else { // incorrect
                 oscillator.type = 'square';
                 oscillator.frequency.setValueAtTime(200, audioCtx.currentTime);
                 gainNode.gain.setValueAtTime(0.15, audioCtx.currentTime);
             }
             oscillator.start(audioCtx.currentTime);
             oscillator.stop(audioCtx.currentTime + 0.1);
+        }
+
+        function playWarningSound() {
+            if (!audioCtx) return;
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.type = 'sawtooth';
+            oscillator.frequency.setValueAtTime(1200, audioCtx.currentTime);
+            gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            oscillator.start(audioCtx.currentTime);
+            oscillator.stop(audioCtx.currentTime + 0.08);
         }
         
         function triggerHaptic(type) {
@@ -256,6 +279,10 @@
                 if (timeLeft > 0) {
                     timeLeft--;
                     timeEl.textContent = timeLeft;
+                    if (timeLeft <= 10) {
+                        timeEl.classList.add('time-warning');
+                        playWarningSound();
+                    }
                 }
                 if (timeLeft <= 0) {
                     endGame();
@@ -280,7 +307,6 @@
             backgroundMusicOscillator.start();
 
             musicInterval = setInterval(() => {
-                // Olası bir hatayı önlemek için oscillator'ın hala var olduğunu kontrol et
                 if (!backgroundMusicOscillator) {
                     clearInterval(musicInterval);
                     return;
@@ -303,12 +329,13 @@
                 audioCtx = new (window.AudioContext || window.webkitAudioContext)();
             }
             score = 0;
-            timeLeft = 60;
+            timeLeft = 45;
             comboCounter = 0;
             scoreMultiplier = 1;
             gameActive = true;
             scoreEl.textContent = score;
             timeEl.textContent = timeLeft;
+            timeEl.classList.remove('time-warning');
             finalScoreEl.classList.add('hidden');
             overlay.classList.add('hidden');
             updateComboDisplay();
@@ -321,6 +348,7 @@
             clearInterval(timerInterval);
             gameActive = false;
             stopBackgroundMusic();
+            timeEl.classList.remove('time-warning');
             overlayTitle.textContent = 'Oyun Bitti!';
             overlayInstructions.textContent = 'Harika bir iş çıkardın. Tekrar denemek ister misin?';
             finalScoreEl.textContent = `Puanın: ${score}`;
@@ -373,5 +401,4 @@
     </script>
 </body>
 </html>
-
 
